@@ -93,7 +93,7 @@ td button{padding:5px 9px}
 .usage-24-metric small{color:#466457}
 @media(max-width:520px){.usage-24-grid{grid-template-columns:repeat(2,1fr)}}
   </style>
-  <script type="module" src="./app.mjs?v=usage24"></script>
+  <script type="module" src="./app.mjs?v=reading-tail"></script>
 </head>
 <body>
   <header class="top"><div class="shell bar">
@@ -138,12 +138,13 @@ td button{padding:5px 9px}
           <h2 id="entry-title">新增抄表</h2>
           <form id="reading">
             <label>抄表日期與時間（臺灣）<input name="recorded_at" type="datetime-local" required></label>
+            <label>讀數輸入方式<select name="reading_mode"><option value="suffix">後兩碼</option><option value="full">完整讀數</option></select></label>
             <div class="entry-values">
-              <label>1 樓<input name="floor1" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"></label>
-              <label>2 樓<input name="floor2" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"></label>
-              <label>3 樓<input name="floor3" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"></label>
+              <label>1 樓<input name="floor1" type="text" inputmode="numeric" placeholder="00–99" autocomplete="off"></label>
+              <label>2 樓<input name="floor2" type="text" inputmode="numeric" placeholder="00–99" autocomplete="off"></label>
+              <label>3 樓<input name="floor3" type="text" inputmode="numeric" placeholder="00–99" autocomplete="off"></label>
             </div>
-            <p id="estimate" class="hint">填寫至少一個樓層的累計電表讀數。</p>
+            <p id="estimate" class="hint" aria-live="polite">輸入後兩碼，例如 07。若增加 100 度以上或遇到換表，請輸入完整讀數。</p>
             <div class="actions"><button id="save-reading" class="primary">儲存讀數</button><button type="button" id="cancel-edit" class="quiet" hidden>取消編輯</button></div>
             <p id="save-message" role="status"></p>
           </form>

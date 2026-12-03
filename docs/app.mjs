@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.mjs';
-import { floors, taipei, normalize, parseCSV, calculate, summarize, usageLast24Hours } from './meter.mjs?v=usage24';
+import { floors, taipei, normalize, parseCSV, calculate, summarize, usageLast24Hours, expandReadingSuffix } from './meter.mjs?v=reading-tail';
 
 function periodKeys(period, filter, available) {
   if (period === 'day' && /^\d{4}-\d{2}$/.test(filter)) {
@@ -394,6 +394,9 @@ function edit(row) {
   editing = row?.recorded_at;
   field('recorded_at').value = row?.local ?? taipei().slice(0,16);
   field('recorded_at').readOnly = !!row;
+  field('reading_mode').value = row ? 'full' : 'suffix';
+  field('reading_mode').disabled = !!row;
+  updateReadingInputs();
   for (const floor of floors) field(floor).value = row?.[floor] ?? '';
   $('entry-title').textContent = row ? '編輯抄表' : '新增抄表';
   $('cancel-edit').hidden = !row;
@@ -401,17 +404,38 @@ function edit(row) {
   updateEstimate();
   if (row) { $('entry-title').scrollIntoView({block:'center'}); field('floor1').focus(); }
 }
-function updateEstimate() {
+function updateReadingInputs() {
+  const suffix = field('reading_mode').value === 'suffix';
+  for (const floor of floors) {
+    field(floor).inputMode = suffix ? 'numeric' : 'decimal';
+    field(floor).placeholder = suffix ? '00–99' : '完整讀數';
+  }
+}
+function readingDetails(log) {
   const date = field('recorded_at').value;
   const stamp = date ? Date.parse(date + '+08:00') : NaN;
-  const details = floors.flatMap(floor => {
-    if (field(floor).value === '' || isNaN(stamp)) return [];
-    const prior = rows.findLast(row => Date.parse(row.recorded_at) < stamp && row[floor] != null);
-    if (!prior) return [labels[floor] + '建立基準'];
-    const diff = Math.round(+field(floor).value * 100) - Math.round(prior[floor] * 100);
-    return [`${labels[floor]} ${display(diff)} 度${diff < 0 ? '（讀數下降）' : ''}`];
+  const suffix = field('reading_mode').value === 'suffix';
+  return floors.flatMap(floor => {
+    const input = field(floor).value.trim();
+    if (!input || isNaN(stamp)) return [];
+    const prior = log.findLast(row => Date.parse(row.recorded_at) < stamp && row[floor] != null)?.[floor];
+    try {
+      const value = suffix ? expandReadingSuffix(input,prior) : normalize(date,{[floor]:input})[floor];
+      const diff = prior == null ? null : Math.round(value * 100) - Math.round(prior * 100);
+      const message = diff == null ? '建立基準' : `${diff < 0 ? '−' : '＋'}${display(Math.abs(diff))} 度`;
+      const change = diff < 0 ? '（讀數下降）' : '';
+      return [{floor,value,prior,text:`${labels[floor]} ${fmt.format(value)} 度 · ${message}${change}`}];
+    } catch (error) {
+      return [{floor,error:`${labels[floor]}：${error.message}`}];
+    }
   });
-  $('estimate').textContent = details.join('、') || '填寫至少一個樓層的累計電表讀數。';
+}
+function updateEstimate() {
+  const details = readingDetails(rows);
+  $('estimate').textContent = details.map(item => item.error ?? item.text).join('　') ||
+    (field('reading_mode').value === 'suffix'
+      ? '輸入後兩碼，例如 07。若增加 100 度以上或遇到換表，請輸入完整讀數。'
+      : '填寫至少一個樓層的累計電表讀數。');
 }
 function showDashboard() {
   $('login-panel').hidden = true;
@@ -471,10 +495,26 @@ $('logout').addEventListener('click',async () => {
   $('login-panel').hidden = false;
   showMessage('login-message','');
 });
-reading.addEventListener('input',updateEstimate);
+reading.addEventListener('input',event => {
+  if (event.target === field('reading_mode')) updateReadingInputs();
+  updateEstimate();
+});
 $('cancel-edit').addEventListener('click',() => edit());
 reading.addEventListener('submit',event => submit(event,'save-message',async () => {
-  const row = normalize(field('recorded_at').value,Object.fromEntries(floors.map(floor => [floor,field(floor).value])));
+  const details = readingDetails(rows);
+  const invalid = details.find(item => item.error);
+  if (invalid) throw Error(invalid.error);
+  const row = normalize(field('recorded_at').value,Object.fromEntries(details.map(({floor,value}) => [floor,value])));
+  if (!editing && field('reading_mode').value === 'suffix') {
+    const latestRows = calculate(await fetchRows());
+    const changed = details.some(({floor,prior}) => latestRows.findLast(item =>
+      Date.parse(item.recorded_at) < Date.parse(row.recorded_at) && item[floor] != null)?.[floor] !== prior);
+    if (changed) {
+      rows = latestRows;
+      render();
+      throw Error('上一筆讀數已更新，請核對重新計算的完整讀數後再儲存。');
+    }
+  }
   if (offline) {
     const data = localRows();
     const index = data.findIndex(existing => existing.recorded_at === row.recorded_at);

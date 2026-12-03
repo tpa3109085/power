@@ -79,6 +79,17 @@ export function summarize(rows, period, filter, floor) {
   return {buckets, gaps, drops, total:[...buckets.values()].reduce((a,b) => a + b,0)};
 }
 
+export function expandReadingSuffix(value, prior) {
+  if (!/^[0-9]{2}$/.test(value)) throw Error('請輸入兩位數，例如 07。');
+  if (prior == null) throw Error('沒有較早的讀數，請切換為完整讀數。');
+  const whole = Math.floor(Number(prior));
+  const candidate = whole - whole % 100 + Number(value);
+  if (candidate === whole && Number(prior) !== whole) {
+    throw Error('上一筆同尾碼且有小數，請輸入完整讀數。');
+  }
+  return candidate < whole ? candidate + 100 : candidate;
+}
+
 export function usageLast24Hours(rows) {
   const end = rows.length ? Date.parse(rows.at(-1).recorded_at) : null;
   const start = end === null ? null : end - 24 * 3600000;
